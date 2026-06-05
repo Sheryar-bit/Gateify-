@@ -1,0 +1,72 @@
+// prisma/schema.prisma
+// Database schema for multi-tenant API SaaS platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum Plan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+// ─── Models ──────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id        String   @id @default(cuid())
+  clerkId   String   @unique
+  email     String   @unique
+  name      String
+  plan      Plan     @default(FREE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  apiKeys   ApiKey[]
+  usageLogs UsageLog[]
+
+  @@map("tenants")
+}
+
+model ApiKey {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  keyHash   String   @unique
+  prefix    String   // e.g. "sk_live_abcd1234"
+  label     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  usageLogs UsageLog[]
+
+  @@index([tenantId])
+  @@index([keyHash])
+  @@map("api_keys")
+}
+
+model UsageLog {
+  id         String   @id @default(cuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  keyId      String
+  apiKey     ApiKey   @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  endpoint   String
+  statusCode Int
+  durationMs Int
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([keyId])
+  @@index([createdAt])
+  @@index([tenantId, createdAt])
+  @@map("usage_logs")
+}
