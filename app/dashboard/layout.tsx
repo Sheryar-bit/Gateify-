@@ -62,7 +62,7 @@ export default async function DashboardLayout({
             <Terminal className="h-4.5 w-4.5 text-white" />
           </div>
           <span className="text-lg font-bold tracking-tight text-white">
-            Apex<span className="text-indigo-400">API</span>
+            Gate<span className="text-indigo-400">ify</span>
           </span>
         </div>
 
@@ -109,7 +109,12 @@ export default async function DashboardLayout({
               <span>Multi-Tenant Sandbox Mode</span>
             </div>
           </div>
-          
+
+          {/* User email — center of header */}
+          <p className="text-sm font-medium text-slate-400 truncate max-w-xs">
+            {tenant.email}
+          </p>
+
           <div className="flex items-center gap-4">
             {tenant.plan === 'FREE' && (
               <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-all shadow-md shadow-indigo-600/10 active:scale-[0.97]">

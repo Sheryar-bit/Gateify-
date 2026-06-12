@@ -5,6 +5,7 @@ import { Tenant } from '@prisma/client';
 /**
  * Syncs the current logged-in Clerk user with our Postgres database Tenant.
  * If the tenant doesn't exist, it creates one with the FREE plan.
+ * Used as a fallback in the dashboard layout (webhook is the primary path).
  */
 export async function getOrCreateTenant(): Promise<Tenant | null> {
   const { userId } = await auth();
@@ -48,7 +49,7 @@ export async function getOrCreateTenant(): Promise<Tenant | null> {
 }
 
 /**
- * Returns the currently authenticated Tenant or throws/redirects if unauthorized.
+ * Returns the currently authenticated Tenant or throws if unauthorized.
  */
 export async function getRequiredTenant(): Promise<Tenant> {
   const tenant = await getOrCreateTenant();
@@ -57,3 +58,22 @@ export async function getRequiredTenant(): Promise<Tenant> {
   }
   return tenant;
 }
+
+/**
+ * Returns the current Tenant by looking up the clerkId in the database.
+ * Does NOT auto-create — returns null if no Tenant row exists yet.
+ * The webhook handler (user.created) is responsible for creating Tenant rows.
+ */
+export async function getCurrentTenant(): Promise<Tenant | null> {
+  const { userId } = await auth();
+  if (!userId) {
+    return null;
+  }
+
+  const tenant = await prisma.tenant.findUnique({
+    where: { clerkId: userId },
+  });
+
+  return tenant ?? null;
+}
+
