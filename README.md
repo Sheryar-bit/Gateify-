@@ -1,4 +1,6 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Gateify
+
+A multi-tenant API platform where developers sign up, get API keys, and handle authentication, per-tenant rate limiting with Redis, and usage tracking—the same infrastructure layer that powers products like Stripe and OpenAI's API.
 
 ## Getting Started
 
