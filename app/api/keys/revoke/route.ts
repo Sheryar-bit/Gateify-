@@ -1,32 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getOrCreateTenant } from '@/lib/auth';
+import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
 import redis from '@/lib/redis';
 
 export async function DELETE(req: NextRequest) {
   try {
-    const tenant = await getOrCreateTenant();
-    if (!tenant) {
+    const { userId } = await auth();
+    if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Accept ID from either query param or JSON body
-    const { searchParams } = new URL(req.url);
-    let id = searchParams.get('id');
+    const tenant = await prisma.tenant.findUnique({
+      where: { clerkId: userId },
+    });
 
-    if (!id) {
-      const body = await req.json().catch(() => ({}));
-      id = body.id;
+    if (!tenant) {
+      return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
     }
 
-    if (!id) {
-      return NextResponse.json({ error: 'API key ID is required' }, { status: 400 });
+    const body = await req.json().catch(() => ({}));
+    const keyId = body.keyId as string | undefined;
+
+    if (!keyId) {
+      return NextResponse.json({ error: 'keyId is required' }, { status: 400 });
     }
 
-    // Verify key belongs to the tenant
     const key = await prisma.apiKey.findFirst({
       where: {
-        id,
+        id: keyId,
         tenantId: tenant.id,
       },
     });
@@ -35,22 +36,21 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'API key not found' }, { status: 404 });
     }
 
-    // Revoke by deleting it (onDelete: Cascade will remove it and associated logs,
-    // or if they want soft revoke we can set isActive: false. Let's delete it as requested)
-    await prisma.apiKey.delete({
-      where: { id },
+    await prisma.apiKey.update({
+      where: { id: keyId },
+      data: { isActive: false },
     });
 
-    // CRITICAL: Evict from Redis cache so it is immediately invalidated
     const cacheKey = `apikey:${key.keyHash}`;
     await redis.del(cacheKey);
 
-    return NextResponse.json({ success: true, message: 'API key revoked successfully' });
-  } catch (error: any) {
+    return NextResponse.json({
+      success: true,
+      message: 'API key revoked successfully',
+    });
+  } catch (error: unknown) {
     console.error('Error revoking API key:', error);
-    return NextResponse.json(
-      { error: error.message || 'Internal Server Error' },
-      { status: 500 }
-    );
+    const message = error instanceof Error ? error.message : 'Internal Server Error';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -1,87 +1,89 @@
 import { NextResponse } from 'next/server';
 import redis from '@/lib/redis';
-import { AuthenticatedRequest } from './withApiAuth';
+import { AuthenticatedRequest, TenantPlan } from './withApiAuth';
 
-const PLAN_LIMITS = {
+const LIMITS: Record<TenantPlan, number> = {
   FREE: 60,
   PRO: 500,
   ENTERPRISE: Infinity,
 };
 
-type RouteHandler = (req: AuthenticatedRequest, context: any) => Promise<NextResponse> | Promise<Response>;
+type RouteHandler = (
+  req: AuthenticatedRequest,
+  context: unknown
+) => Promise<NextResponse> | Promise<Response>;
+
+function applyRateLimitHeaders(
+  response: Response,
+  limit: number,
+  remaining: number,
+  reset: number
+) {
+  response.headers.set(
+    'X-RateLimit-Limit',
+    limit === Infinity ? 'unlimited' : String(limit)
+  );
+  response.headers.set(
+    'X-RateLimit-Remaining',
+    limit === Infinity ? 'unlimited' : String(Math.max(0, remaining))
+  );
+  response.headers.set('X-RateLimit-Reset', String(reset));
+}
 
 /**
  * Middleware Step 2: withRateLimit
- * Performs per-tenant sliding window rate-limiting using Redis.
- * Injects rate-limit headers to both successful and throttled responses.
+ * Per-tenant per-minute rate limiting using Redis.
  */
 export function withRateLimit(handler: RouteHandler) {
-  return async (req: AuthenticatedRequest, context: any) => {
+  return async (req: AuthenticatedRequest, context: unknown) => {
     const tenant = req.tenant;
 
     if (!tenant) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { id: tenantId, plan } = tenant;
-    const planLimit = PLAN_LIMITS[plan] || PLAN_LIMITS.FREE;
-
-    // If tenant has ENTERPRISE plan, rate-limiting is skipped
-    if (planLimit === Infinity) {
-      const response = await handler(req, context);
-      response.headers.set('X-RateLimit-Limit', 'unlimited');
-      response.headers.set('X-RateLimit-Remaining', 'unlimited');
-      response.headers.set('X-RateLimit-Reset', '0');
-      return response;
-    }
-
-    const now = Date.now();
-    const currentMinute = Math.floor(now / 60000);
-    const secondsUntilNextMinute = 60 - Math.floor((now / 1000) % 60);
-    const resetTimestamp = Math.floor(now / 60000) * 60 + 60; // start of next minute in seconds
-
-    const cacheKey = `ratelimit:${tenantId}:${currentMinute}`;
+    const { tenantId, plan } = tenant;
+    const limit = LIMITS[plan] ?? LIMITS.FREE;
+    const minute = Math.floor(Date.now() / 60000);
+    const reset = (minute + 1) * 60;
+    const key = `ratelimit:${tenantId}:${minute}`;
 
     try {
-      // Increment request count in Redis
-      const count = await redis.incr(cacheKey);
-      
-      // Set expiration on first increment
+      const count = await redis.incr(key);
+
       if (count === 1) {
-        await redis.expire(cacheKey, 60);
+        await redis.expire(key, 60);
       }
 
-      const remaining = Math.max(0, planLimit - count);
+      req.rateLimitCount = count;
+      const remaining = limit === Infinity ? Infinity : limit - count;
 
-      // Over limit check
-      if (count > planLimit) {
+      if (count > limit && plan !== 'ENTERPRISE') {
         const errorResponse = NextResponse.json(
           {
             error: 'Rate limit exceeded',
-            limit: planLimit,
-            reset: secondsUntilNextMinute,
+            limit,
+            remaining: 0,
+            reset,
           },
           { status: 429 }
         );
 
-        errorResponse.headers.set('X-RateLimit-Limit', planLimit.toString());
-        errorResponse.headers.set('X-RateLimit-Remaining', '0');
-        errorResponse.headers.set('X-RateLimit-Reset', resetTimestamp.toString());
+        applyRateLimitHeaders(errorResponse, limit, 0, reset);
         return errorResponse;
       }
 
-      // Execute request
       const response = await handler(req, context);
-
-      // Add rate-limiting headers to successful response
-      response.headers.set('X-RateLimit-Limit', planLimit.toString());
-      response.headers.set('X-RateLimit-Remaining', remaining.toString());
-      response.headers.set('X-RateLimit-Reset', resetTimestamp.toString());
+      applyRateLimitHeaders(
+        response,
+        limit,
+        limit === Infinity ? Infinity : remaining,
+        reset
+      );
 
       return response;
     } catch (error) {
       console.error('Redis error in withRateLimit middleware:', error);
-      // Fallback: If Redis is down, allow request to proceed (fail-open) to prevent downtime
       return handler(req, context);
     }
   };

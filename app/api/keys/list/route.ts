@@ -1,15 +1,22 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getOrCreateTenant } from '@/lib/auth';
+import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    const tenant = await getOrCreateTenant();
-    if (!tenant) {
+    const { userId } = await auth();
+    if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Fetch all keys for the logged-in tenant
+    const tenant = await prisma.tenant.findUnique({
+      where: { clerkId: userId },
+    });
+
+    if (!tenant) {
+      return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
+    }
+
     const keys = await prisma.apiKey.findMany({
       where: {
         tenantId: tenant.id,
@@ -20,18 +27,24 @@ export async function GET(req: NextRequest) {
       select: {
         id: true,
         label: true,
-        prefix: true,
+        keyHash: true,
         isActive: true,
         createdAt: true,
       },
     });
 
-    return NextResponse.json(keys);
-  } catch (error: any) {
+    const safeKeys = keys.map((key) => ({
+      id: key.id,
+      label: key.label,
+      isActive: key.isActive,
+      createdAt: key.createdAt,
+      preview: `${key.keyHash.slice(0, 8)}••••••••`,
+    }));
+
+    return NextResponse.json(safeKeys);
+  } catch (error: unknown) {
     console.error('Error listing API keys:', error);
-    return NextResponse.json(
-      { error: error.message || 'Internal Server Error' },
-      { status: 500 }
-    );
+    const message = error instanceof Error ? error.message : 'Internal Server Error';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
