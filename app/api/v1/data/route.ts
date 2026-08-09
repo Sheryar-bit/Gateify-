@@ -16,7 +16,7 @@ async function getHandler(req: AuthenticatedRequest) {
     message: 'API request successful',
     tenant: tenant.tenantId,
     timestamp: new Date().toISOString(),
-    data: {
+    data: { 
       sample: 'This is your API response',
       requestNumber: count,
     },
