@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { AuthenticatedRequest } from '@/middleware/withApiAuth';
+import type { AuthenticatedRequest } from '@/middleware/withApiAuth';
 import { withProtection } from '@/middleware/compose';
 
 async function getHandler(req: AuthenticatedRequest) {
@@ -9,16 +9,16 @@ async function getHandler(req: AuthenticatedRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const count = req.rateLimitCount ?? 1;
+  const requestNumber = req.rateLimitCount ?? 1;
 
   return NextResponse.json({
     success: true,
     message: 'API request successful',
     tenant: tenant.tenantId,
     timestamp: new Date().toISOString(),
-    data: { 
+    data: {
       sample: 'This is your API response',
-      requestNumber: count,
+      requestNumber,
     },
   });
 }

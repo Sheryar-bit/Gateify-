@@ -70,7 +70,7 @@ export default function UsageLogsPage() {
   }, [filters]);
 
   useEffect(() => {
-    fetchLogs();
+    void fetchLogs();
   }, [fetchLogs]);
 
   const handleApplyFilters = (e: React.FormEvent) => {

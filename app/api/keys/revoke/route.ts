@@ -1,25 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
 import redis from '@/lib/redis';
+import { getRequiredTenant } from '@/lib/auth';
 
 export async function DELETE(req: NextRequest) {
   try {
-    const { userId } = await auth();
-    if (!userId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const tenant = await getRequiredTenant();
 
-    const tenant = await prisma.tenant.findUnique({
-      where: { clerkId: userId },
-    });
-
-    if (!tenant) {
-      return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
-    }
-
-    const body = await req.json().catch(() => ({}));
-    const keyId = body.keyId as string | undefined;
+    const payload = await req.json().catch(() => ({}));
+    const keyId = typeof payload?.keyId === 'string' ? payload.keyId : undefined;
 
     if (!keyId) {
       return NextResponse.json({ error: 'keyId is required' }, { status: 400 });
@@ -51,6 +40,8 @@ export async function DELETE(req: NextRequest) {
   } catch (error: unknown) {
     console.error('Error revoking API key:', error);
     const message = error instanceof Error ? error.message : 'Internal Server Error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    const status = message === 'Unauthorized: Tenant profile not found' ? 401 : 500;
+
+    return NextResponse.json({ error: message }, { status });
   }
 }

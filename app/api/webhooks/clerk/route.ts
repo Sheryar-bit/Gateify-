@@ -69,24 +69,20 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      // Upsert: only create if Tenant doesn't already exist for this clerkId
-      const existingTenant = await prisma.tenant.findUnique({
+      await prisma.tenant.upsert({
         where: { clerkId },
+        create: {
+          clerkId,
+          email,
+          name,
+          plan: 'FREE',
+        },
+        update: {
+          email,
+          name,
+        },
       });
-
-      if (!existingTenant) {
-        await prisma.tenant.create({
-          data: {
-            clerkId,
-            email,
-            name,
-            plan: 'FREE',
-          },
-        });
-        console.log(`Tenant created for clerkId: ${clerkId} (${email})`);
-      } else {
-        console.log(`Tenant already exists for clerkId: ${clerkId}, skipping.`);
-      }
+      console.log(`Tenant synced for clerkId: ${clerkId} (${email})`);
     } catch (dbErr) {
       console.error('Database error creating Tenant:', dbErr);
       return NextResponse.json(

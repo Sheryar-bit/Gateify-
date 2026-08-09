@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { 
   BarChart3, 
@@ -43,11 +43,7 @@ export default function DashboardOverview() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  useEffect(() => {
-    fetchUsageData();
-  }, []);
-
-  const fetchUsageData = async () => {
+  const fetchUsageData = useCallback(async () => {
     try {
       setIsRefreshing(true);
       const res = await fetch('/api/usage');
@@ -61,7 +57,11 @@ export default function DashboardOverview() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void fetchUsageData();
+  }, [fetchUsageData]);
 
   if (isLoading) {
     return (

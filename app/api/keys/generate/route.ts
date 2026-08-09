@@ -1,32 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
 import { generateApiKey } from '@/lib/api-key';
+import { getRequiredTenant } from '@/lib/auth';
 
 export async function POST(req: NextRequest) {
   try {
-    const { userId } = await auth();
-    if (!userId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const tenant = await getRequiredTenant();
 
-    const tenant = await prisma.tenant.findUnique({
-      where: { clerkId: userId },
-    });
-
-    if (!tenant) {
-      return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
-    }
-
-    const body = await req.json().catch(() => ({}));
-    const label = (body.label || 'Default Key').trim();
+    const payload = await req.json().catch(() => ({}));
+    const label = typeof payload?.label === 'string' ? payload.label.trim() : 'Default Key';
 
     if (!label) {
       return NextResponse.json({ error: 'Label is required' }, { status: 400 });
     }
 
     const { rawKey, keyHash } = generateApiKey();
-    const prefix = rawKey.substring(0, 16);
+    const prefix = rawKey.slice(0, 16);
 
     const apiKey = await prisma.apiKey.create({
       data: {
@@ -47,6 +36,8 @@ export async function POST(req: NextRequest) {
   } catch (error: unknown) {
     console.error('Error generating API key:', error);
     const message = error instanceof Error ? error.message : 'Internal Server Error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    const status = message === 'Unauthorized: Tenant profile not found' ? 401 : 500;
+
+    return NextResponse.json({ error: message }, { status });
   }
 }

@@ -1,21 +1,10 @@
 import { NextResponse } from 'next/server';
-import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
+import { getRequiredTenant } from '@/lib/auth';
 
 export async function GET() {
   try {
-    const { userId } = await auth();
-    if (!userId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const tenant = await prisma.tenant.findUnique({
-      where: { clerkId: userId },
-    });
-
-    if (!tenant) {
-      return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
-    }
+    const tenant = await getRequiredTenant();
 
     const keys = await prisma.apiKey.findMany({
       where: {
@@ -45,6 +34,8 @@ export async function GET() {
   } catch (error: unknown) {
     console.error('Error listing API keys:', error);
     const message = error instanceof Error ? error.message : 'Internal Server Error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    const status = message === 'Unauthorized: Tenant profile not found' ? 401 : 500;
+
+    return NextResponse.json({ error: message }, { status });
   }
 }

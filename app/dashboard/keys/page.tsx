@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   KeyRound,
   Plus,
@@ -39,11 +39,12 @@ export default function ApiKeysPage() {
     null
   );
 
-  useEffect(() => {
-    fetchKeys();
+  const triggerAlert = useCallback((type: 'success' | 'error', text: string) => {
+    setAlertMsg({ type, text });
+    window.setTimeout(() => setAlertMsg(null), 5000);
   }, []);
 
-  const fetchKeys = async () => {
+  const fetchKeys = useCallback(async () => {
     try {
       setIsLoading(true);
       const res = await fetch('/api/keys/list');
@@ -56,12 +57,11 @@ export default function ApiKeysPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [triggerAlert]);
 
-  const triggerAlert = (type: 'success' | 'error', text: string) => {
-    setAlertMsg({ type, text });
-    setTimeout(() => setAlertMsg(null), 5000);
-  };
+  useEffect(() => {
+    void fetchKeys();
+  }, [fetchKeys]);
 
   const handleGenerateKey = async (e: React.FormEvent) => {
     e.preventDefault();

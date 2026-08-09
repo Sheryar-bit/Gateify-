@@ -1,42 +1,46 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
+import type { Tenant } from '@prisma/client';
 import prisma from './prisma';
-import { Tenant } from '@prisma/client';
+
+async function getClerkUserId(): Promise<string | null> {
+  const { userId } = await auth();
+  return userId;
+}
+
+async function getTenantByClerkId(clerkId: string): Promise<Tenant | null> {
+  return prisma.tenant.findUnique({ where: { clerkId } });
+}
 
 /**
  * Syncs the current logged-in Clerk user with our Postgres database Tenant.
  * If the tenant doesn't exist, it creates one with the FREE plan.
- * Used as a fallback in the dashboard layout (webhook is the primary path).
  */
 export async function getOrCreateTenant(): Promise<Tenant | null> {
-  const { userId } = await auth();
+  const userId = await getClerkUserId();
   if (!userId) {
     return null;
   }
 
-  // Check if tenant exists
-  const existingTenant = await prisma.tenant.findUnique({
-    where: { clerkId: userId },
-  });
-
+  const existingTenant = await getTenantByClerkId(userId);
   if (existingTenant) {
     return existingTenant;
   }
 
-  // Get full Clerk user details to create the tenant
   const user = await currentUser();
   if (!user) {
     return null;
   }
 
-  const email = user.emailAddresses[0]?.emailAddress;
-  const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'API Developer';
+  const email =
+    user.emailAddresses.find((address) => address.id === user.primaryEmailAddressId)?.emailAddress ??
+    user.emailAddresses[0]?.emailAddress;
+  const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || 'API Developer';
 
   if (!email) {
     throw new Error('User email not found in Clerk');
   }
 
-  // Create new Tenant record in database
-  const newTenant = await prisma.tenant.create({
+  return prisma.tenant.create({
     data: {
       clerkId: userId,
       email,
@@ -44,8 +48,6 @@ export async function getOrCreateTenant(): Promise<Tenant | null> {
       plan: 'FREE',
     },
   });
-
-  return newTenant;
 }
 
 /**
@@ -56,24 +58,20 @@ export async function getRequiredTenant(): Promise<Tenant> {
   if (!tenant) {
     throw new Error('Unauthorized: Tenant profile not found');
   }
+
   return tenant;
 }
 
 /**
  * Returns the current Tenant by looking up the clerkId in the database.
  * Does NOT auto-create — returns null if no Tenant row exists yet.
- * The webhook handler (user.created) is responsible for creating Tenant rows.
  */
 export async function getCurrentTenant(): Promise<Tenant | null> {
-  const { userId } = await auth();
+  const userId = await getClerkUserId();
   if (!userId) {
     return null;
   }
 
-  const tenant = await prisma.tenant.findUnique({
-    where: { clerkId: userId },
-  });
-
-  return tenant ?? null;
+  return getTenantByClerkId(userId);
 }
 
